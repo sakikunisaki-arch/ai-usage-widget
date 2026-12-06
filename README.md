@@ -2,6 +2,21 @@
 
 **Codex**・**Claude Code**・**Antigravity** の **5時間／週間使用率とリセットまでの残り時間** を、macOS 標準のデスクトップウィジェット（WidgetKit）で一目で確認できるネイティブアプリです。
 
+![AI Usage Widget Hero](docs/images/x_01_hero.jpg)
+
+## スクリーンショット
+
+| デスクトップ配置イメージ | ダーク / ライトモード比較 |
+| :---: | :---: |
+| ![Desktop Mockup](docs/images/x_08_desktop_scene.jpg) | ![Dark and Light Mode](docs/images/x_06_dark_light.jpg) |
+
+| メニューバー常駐アプリ | 2層アーキテクチャ |
+| :---: | :---: |
+| ![Menu Bar App](docs/images/x_09_menubar_app.jpg) | ![Architecture](docs/images/x_13_architecture.jpg) |
+
+> 🖼 **全 16 枚の紹介画像・機能スライド一覧はこちら → [docs/GALLERY.md](docs/GALLERY.md)**
+> *(スクリーンショット内の数値はすべてダミーデータです)*
+
 ## 主な機能
 - **macOS デスクトップウィジェット（中・大サイズ）**
   - 各サービスの 5時間枠（`5h`）と週間枠（`7d`）の使用率バー＋リセットまでの残り時間を表示
