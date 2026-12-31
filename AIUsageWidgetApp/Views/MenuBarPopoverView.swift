@@ -32,64 +32,12 @@ struct MenuBarPopoverView: View {
 
             Divider()
 
-            ForEach(coordinator.snapshot.services) { service in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(service.displayName)
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        if let badge = service.status.badgeText {
-                            Text(badge)
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.2))
-                                .foregroundStyle(.orange)
-                                .clipShape(Capsule())
-                        }
-                        if service.id == .antigravity {
-                            Button("CLI起動") {
-                                coordinator.login(service: .antigravity)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-                            .help("Terminal で agy を開いてログイン")
-                        } else {
-                            let loggedIn = coordinator.isWebLoggedIn(service.id)
-                            Button(loggedIn ? "再ログイン" : "ログイン") {
-                                coordinator.login(service: service.id)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-
-                            if loggedIn {
-                                Button {
-                                    coordinator.logout(service: service.id)
-                                } label: {
-                                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                                }
-                                .buttonStyle(.borderless)
-                                .controlSize(.mini)
-                                .help("ログアウト")
-                            }
-                        }
-                    }
-
-                    if let fiveHour = service.fiveHour {
-                        windowRow(window: fiveHour)
-                    }
-                    if let weekly = service.weekly {
-                        windowRow(window: weekly)
-                    }
-                    if let detail = service.status.detailMessage {
-                        Text(detail)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(ServiceID.allCases) { serviceID in
+                    serviceSection(for: serviceID)
                 }
-                .padding(.vertical, 2)
             }
+            .animation(.easeInOut(duration: 0.15), value: coordinator.enabledServices)
 
             if let error = coordinator.lastErrorMessage {
                 Text(error)
@@ -114,31 +62,33 @@ struct MenuBarPopoverView: View {
                     .frame(width: 150)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("agy CLI パス（任意）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        TextField("/opt/homebrew/bin/agy", text: $coordinator.customAgyPath)
-                            .textFieldStyle(.roundedBorder)
+                if coordinator.isServiceEnabled(.antigravity) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("agy CLI パス（任意）")
                             .font(.caption)
-                            .onSubmit {
-                                Task { await coordinator.refreshNow() }
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            TextField("/opt/homebrew/bin/agy", text: $coordinator.customAgyPath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.caption)
+                                .onSubmit {
+                                    Task { await coordinator.refreshNow() }
+                                }
+                            Button("選択…") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseFiles = true
+                                panel.canChooseDirectories = false
+                                panel.allowsMultipleSelection = false
+                                panel.showsHiddenFiles = true
+                                panel.message = "agy 実行ファイルを選択してください"
+                                NSApp.activate(ignoringOtherApps: true)
+                                if panel.runModal() == .OK, let url = panel.url {
+                                    coordinator.customAgyPath = url.path
+                                    Task { await coordinator.refreshNow() }
+                                }
                             }
-                        Button("選択…") {
-                            let panel = NSOpenPanel()
-                            panel.canChooseFiles = true
-                            panel.canChooseDirectories = false
-                            panel.allowsMultipleSelection = false
-                            panel.showsHiddenFiles = true
-                            panel.message = "agy 実行ファイルを選択してください"
-                            NSApp.activate(ignoringOtherApps: true)
-                            if panel.runModal() == .OK, let url = panel.url {
-                                coordinator.customAgyPath = url.path
-                                Task { await coordinator.refreshNow() }
-                            }
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
                     }
                 }
 
@@ -165,7 +115,108 @@ struct MenuBarPopoverView: View {
     }
 
     @ViewBuilder
-    private func windowRow(window: UsageWindow) -> some View {
+    private func serviceSection(for serviceID: ServiceID) -> some View {
+        let isEnabled = coordinator.isServiceEnabled(serviceID)
+        let service = coordinator.snapshot.services.first(where: { $0.id == serviceID })
+            ?? .unavailable(for: serviceID, message: "取得待ち")
+        let toggleBinding = Binding<Bool>(
+            get: { coordinator.isServiceEnabled(serviceID) },
+            set: { coordinator.setServiceEnabled(serviceID, enabled: $0) }
+        )
+
+        if isEnabled {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Toggle("", isOn: toggleBinding)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .help("\(serviceID.displayName) の表示を切り替え")
+
+                    Circle()
+                        .fill(serviceID.brandColor)
+                        .frame(width: 7, height: 7)
+
+                    Text(service.displayName)
+                        .font(.subheadline.weight(.semibold))
+
+                    Spacer()
+
+                    if let badge = service.status.badgeText {
+                        Text(badge)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.2))
+                            .foregroundStyle(.orange)
+                            .clipShape(Capsule())
+                    }
+                    if service.id == .antigravity {
+                        Button("CLI起動") {
+                            coordinator.login(service: .antigravity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .help("Terminal で agy を開いてログイン")
+                    } else {
+                        let loggedIn = coordinator.isWebLoggedIn(service.id)
+                        Button(loggedIn ? "再ログイン" : "ログイン") {
+                            coordinator.login(service: service.id)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+
+                        if loggedIn {
+                            Button {
+                                coordinator.logout(service: service.id)
+                            } label: {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                            }
+                            .buttonStyle(.borderless)
+                            .controlSize(.mini)
+                            .help("ログアウト")
+                        }
+                    }
+                }
+
+                if let fiveHour = service.fiveHour {
+                    windowRow(window: fiveHour, brandColor: serviceID.brandColor)
+                }
+                if let weekly = service.weekly {
+                    windowRow(window: weekly, brandColor: serviceID.brandColor)
+                }
+                if let detail = service.status.detailMessage {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            .padding(.vertical, 2)
+        } else {
+            HStack(spacing: 6) {
+                Toggle("", isOn: toggleBinding)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .help("\(serviceID.displayName) の表示を切り替え")
+
+                Text(serviceID.displayName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Text("非表示")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 1)
+        }
+    }
+
+    @ViewBuilder
+    private func windowRow(window: UsageWindow, brandColor: Color) -> some View {
         HStack(spacing: 6) {
             Text(window.label)
                 .font(.caption2.monospaced())
@@ -173,7 +224,7 @@ struct MenuBarPopoverView: View {
                 .frame(width: 22, alignment: .leading)
 
             ProgressView(value: window.clampedUtilization)
-                .tint(colorForUtilization(window.clampedUtilization))
+                .tint(colorForUtilization(window.clampedUtilization, brandColor: brandColor))
 
             Text("\(window.percentInt)%")
                 .font(.caption2.monospacedDigit())
@@ -186,9 +237,9 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func colorForUtilization(_ value: Double) -> Color {
+    private func colorForUtilization(_ value: Double, brandColor: Color) -> Color {
         if value >= 0.85 { return .red }
         if value >= 0.60 { return .orange }
-        return .accentColor
+        return brandColor
     }
 }

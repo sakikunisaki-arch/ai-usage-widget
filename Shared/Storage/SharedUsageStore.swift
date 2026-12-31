@@ -13,7 +13,9 @@ enum SharedAppConfig {
     }
     static let widgetKind = "AIUsageWidget"
     static let snapshotFileName = "usage_snapshot.json"
+    static let enabledServicesFileName = "enabled_services.json"
     static let defaultsSnapshotKey = "aiusage.latestSnapshotJSON"
+    static let defaultsEnabledServicesKey = "aiusage.enabledServices"
 }
 
 final class SharedUsageStore: Sendable {
@@ -32,6 +34,59 @@ final class SharedUsageStore: Sendable {
             return nil
         }
         return containerURL.appendingPathComponent(SharedAppConfig.snapshotFileName)
+    }
+
+    func enabledServicesFileURL() -> URL? {
+        guard let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: appGroupIdentifier
+        ) else {
+            return nil
+        }
+        return containerURL.appendingPathComponent(SharedAppConfig.enabledServicesFileName)
+    }
+
+    func saveEnabledServices(_ enabled: Set<ServiceID>) {
+        let rawValues = ServiceID.allCases
+            .filter { enabled.contains($0) }
+            .map(\.rawValue)
+
+        // 1. Save to App Group UserDefaults (works reliably across Sandbox via cfprefsd).
+        if let defaults = UserDefaults(suiteName: appGroupIdentifier) {
+            defaults.set(rawValues, forKey: SharedAppConfig.defaultsEnabledServicesKey)
+            defaults.synchronize()
+        }
+
+        // 2. Also write to App Group container file when permitted.
+        if let url = enabledServicesFileURL(),
+           let data = try? JSONEncoder().encode(rawValues) {
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Returns the user's explicitly saved enabled services, or `nil` if never configured yet.
+    func loadConfiguredEnabledServices() -> Set<ServiceID>? {
+        // 1. Check App Group UserDefaults first (atomic across Sandbox via cfprefsd).
+        if let defaults = UserDefaults(suiteName: appGroupIdentifier),
+           let rawValues = defaults.object(forKey: SharedAppConfig.defaultsEnabledServicesKey) as? [String] {
+            return Set(rawValues.compactMap(ServiceID.init(rawValue:)))
+        }
+
+        // 2. Fallback to App Group container JSON file.
+        if let url = enabledServicesFileURL(),
+           let data = try? Data(contentsOf: url),
+           let rawValues = try? JSONDecoder().decode([String].self, from: data) {
+            return Set(rawValues.compactMap(ServiceID.init(rawValue:)))
+        }
+
+        return nil
+    }
+
+    func loadEnabledServices() -> Set<ServiceID> {
+        loadConfiguredEnabledServices() ?? Set(ServiceID.allCases)
     }
 
     func save(_ snapshot: UsageSnapshot) throws {

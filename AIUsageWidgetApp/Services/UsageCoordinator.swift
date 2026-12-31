@@ -9,6 +9,7 @@ final class UsageCoordinator: ObservableObject {
     static let refreshIntervalDefaultsKey = "aiusage.refreshIntervalMinutes"
 
     @Published var snapshot: UsageSnapshot
+    @Published var enabledServices: Set<ServiceID>
     @Published var isRefreshing: Bool = false
     @Published var lastErrorMessage: String?
     @Published var refreshIntervalMinutes: Int {
@@ -32,6 +33,7 @@ final class UsageCoordinator: ObservableObject {
     private let store: SharedUsageStore
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
+    private var needsAnotherRefresh = false
 
     init(
         providers: [any UsageProvider] = [
@@ -43,7 +45,10 @@ final class UsageCoordinator: ObservableObject {
     ) {
         self.providers = providers
         self.store = store
-        self.snapshot = store.load() ?? .empty()
+        let savedEnabled = store.loadEnabledServices()
+        self.enabledServices = savedEnabled
+        let loaded = store.load() ?? .empty()
+        self.snapshot = loaded.withEnabledServices(savedEnabled)
         let savedInterval = UserDefaults.standard.integer(forKey: Self.refreshIntervalDefaultsKey)
         self.refreshIntervalMinutes = savedInterval > 0 ? savedInterval : 5
         self.customAgyPath = UserDefaults.standard.string(forKey: AntigravityProvider.customBinaryPathDefaultsKey) ?? ""
@@ -53,13 +58,51 @@ final class UsageCoordinator: ObservableObject {
     }
 
     var menuBarLabel: String {
-        let maxFiveHour = snapshot.services
+        let maxFiveHour = snapshot.visibleServices
             .compactMap { $0.fiveHour?.percentInt }
             .max()
         if let maxFiveHour {
             return "\(maxFiveHour)%"
         }
         return "--"
+    }
+
+    func isServiceEnabled(_ service: ServiceID) -> Bool {
+        enabledServices.contains(service)
+    }
+
+    func setServiceEnabled(_ service: ServiceID, enabled: Bool) {
+        guard enabledServices.contains(service) != enabled else { return }
+
+        if enabled {
+            enabledServices.insert(service)
+        } else {
+            enabledServices.remove(service)
+        }
+
+        store.saveEnabledServices(enabledServices)
+
+        let updated = snapshot.withEnabledServices(enabledServices)
+        self.snapshot = updated
+        persistAndReload(updated)
+
+        if enabled {
+            let existing = snapshot.services.first(where: { $0.id == service })
+            let hasFreshOKData: Bool = {
+                guard let existing, existing.status.isOK else { return false }
+                let staleThreshold = TimeInterval(max(1, refreshIntervalMinutes) * 60)
+                return Date().timeIntervalSince(existing.fetchedAt) < staleThreshold
+            }()
+            if !hasFreshOKData {
+                Task {
+                    await refreshNow()
+                }
+            }
+        }
+    }
+
+    private var orderedEnabledServices: [ServiceID] {
+        ServiceID.allCases.filter { enabledServices.contains($0) }
     }
 
     func startMonitoring() {
@@ -79,14 +122,39 @@ final class UsageCoordinator: ObservableObject {
     }
 
     func refreshNow() async {
-        guard !isRefreshing else { return }
+        if isRefreshing {
+            needsAnotherRefresh = true
+            return
+        }
         isRefreshing = true
         defer { isRefreshing = false }
 
+        repeat {
+            needsAnotherRefresh = false
+            await performRefreshPass()
+        } while needsAnotherRefresh
+    }
+
+    private func performRefreshPass() async {
+        let activeProviders = providers.filter { enabledServices.contains($0.serviceID) }
         var currentByID = Dictionary(uniqueKeysWithValues: snapshot.services.map { ($0.id, $0) })
 
+        if activeProviders.isEmpty {
+            let ordered = ServiceID.allCases.map { id in
+                currentByID[id] ?? .unavailable(for: id, message: "メニューバーアプリからデータ取得待ち")
+            }
+            let updated = UsageSnapshot(
+                updatedAt: Date(),
+                services: ordered,
+                enabledServices: orderedEnabledServices
+            )
+            self.snapshot = updated
+            persistAndReload(updated)
+            return
+        }
+
         await withTaskGroup(of: ServiceUsage.self) { group in
-            for provider in providers {
+            for provider in activeProviders {
                 group.addTask {
                     await provider.fetchUsage()
                 }
@@ -117,17 +185,24 @@ final class UsageCoordinator: ObservableObject {
                 let ordered = ServiceID.allCases.map { id in
                     currentByID[id] ?? .unavailable(for: id, message: "取得中…")
                 }
-                let updated = UsageSnapshot(updatedAt: Date(), services: ordered)
+                let updated = UsageSnapshot(
+                    updatedAt: Date(),
+                    services: ordered,
+                    enabledServices: orderedEnabledServices
+                )
                 self.snapshot = updated
-
-                do {
-                    try store.save(updated)
-                    lastErrorMessage = nil
-                    WidgetCenter.shared.reloadAllTimelines()
-                } catch {
-                    lastErrorMessage = "共有保存エラー: \(error.localizedDescription)"
-                }
+                persistAndReload(updated)
             }
+        }
+    }
+
+    private func persistAndReload(_ updated: UsageSnapshot) {
+        do {
+            try store.save(updated)
+            lastErrorMessage = nil
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            lastErrorMessage = "共有保存エラー: \(error.localizedDescription)"
         }
     }
 

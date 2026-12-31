@@ -29,16 +29,3 @@ struct UsageBarView: View {
         .frame(height: height)
     }
 }
-
-extension ServiceID {
-    var brandColor: Color {
-        switch self {
-        case .codex:
-            return Color(red: 0.06, green: 0.72, blue: 0.65)
-        case .claudeCode:
-            return Color(red: 0.85, green: 0.47, blue: 0.34)
-        case .antigravity:
-            return Color(red: 0.26, green: 0.52, blue: 0.96)
-        }
-    }
-}

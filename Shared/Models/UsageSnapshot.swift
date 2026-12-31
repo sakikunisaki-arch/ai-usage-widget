@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 enum ServiceID: String, Codable, CaseIterable, Identifiable, Sendable {
     case codex
@@ -12,6 +13,17 @@ enum ServiceID: String, Codable, CaseIterable, Identifiable, Sendable {
         case .codex: return "Codex"
         case .claudeCode: return "Claude Code"
         case .antigravity: return "Antigravity"
+        }
+    }
+
+    var brandColor: Color {
+        switch self {
+        case .codex:
+            return Color(red: 0.06, green: 0.72, blue: 0.65)
+        case .claudeCode:
+            return Color(red: 0.85, green: 0.47, blue: 0.34)
+        case .antigravity:
+            return Color(red: 0.26, green: 0.52, blue: 0.96)
         }
     }
 }
@@ -129,20 +141,62 @@ struct ServiceUsage: Codable, Identifiable, Equatable, Sendable {
 struct UsageSnapshot: Codable, Equatable, Sendable {
     let updatedAt: Date
     let services: [ServiceUsage]
+    let enabledServices: [ServiceID]?
 
-    static func placeholder(now: Date = .now) -> UsageSnapshot {
-        UsageSnapshot(
-            updatedAt: now,
-            services: ServiceID.allCases.map { ServiceUsage.placeholder(for: $0, now: now) }
+    init(
+        updatedAt: Date,
+        services: [ServiceUsage],
+        enabledServices: [ServiceID]? = nil
+    ) {
+        self.updatedAt = updatedAt
+        self.services = services
+        self.enabledServices = enabledServices
+    }
+
+    /// Returns only enabled services in canonical `ServiceID.allCases` order when
+    /// `enabledServices` is specified; otherwise returns all services for backward compatibility.
+    var visibleServices: [ServiceUsage] {
+        guard let enabledServices else {
+            return services
+        }
+        let enabledSet = Set(enabledServices)
+        let byID = Dictionary(uniqueKeysWithValues: services.map { ($0.id, $0) })
+        return ServiceID.allCases.compactMap { id in
+            guard enabledSet.contains(id) else { return nil }
+            return byID[id]
+        }
+    }
+
+    func withEnabledServices(_ enabled: Set<ServiceID>) -> UsageSnapshot {
+        let orderedEnabled = ServiceID.allCases.filter { enabled.contains($0) }
+        return UsageSnapshot(
+            updatedAt: updatedAt,
+            services: services,
+            enabledServices: orderedEnabled
         )
     }
 
-    static func empty(now: Date = .now) -> UsageSnapshot {
+    static func placeholder(
+        now: Date = .now,
+        enabledServices: [ServiceID]? = nil
+    ) -> UsageSnapshot {
+        UsageSnapshot(
+            updatedAt: now,
+            services: ServiceID.allCases.map { ServiceUsage.placeholder(for: $0, now: now) },
+            enabledServices: enabledServices
+        )
+    }
+
+    static func empty(
+        now: Date = .now,
+        enabledServices: [ServiceID]? = nil
+    ) -> UsageSnapshot {
         UsageSnapshot(
             updatedAt: now,
             services: ServiceID.allCases.map {
                 ServiceUsage.unavailable(for: $0, message: "メニューバーアプリからデータ取得待ち", now: now)
-            }
+            },
+            enabledServices: enabledServices
         )
     }
 }
