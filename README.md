@@ -1,6 +1,9 @@
-# AI Usage Widget for macOS
+# AI Usage Widget (macOS / Windows 11)
 
-**Codex**・**Claude Code**・**Antigravity** の **5時間／週間使用率とリセットまでの残り時間** を、macOS 標準のデスクトップウィジェット（WidgetKit）で一目で確認できるネイティブアプリです。
+**Codex**・**Claude Code**・**Antigravity** の **5時間／週間使用率とリセットまでの残り時間** を、デスクトップウィジェットで一目で確認できるネイティブアプリです。
+
+- **macOS 版**：WidgetKit デスクトップウィジェット + メニューバー常駐アプリ（下記手順）
+- **Windows 11 版（x64 / ARM64・Surface 対応）**：WPF + WebView2 デスクトップ常駐ウィジェット + タスクトレイアプリ → **[windows/README.md](windows/README.md)**（GitHub Actions で `.exe` 自動ビルド対応）
 
 ![AI Usage Widget Hero](docs/images/x_01_hero.jpg)
 

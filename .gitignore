@@ -20,3 +20,12 @@ build/
 *.ipa
 *.dSYM.zip
 *.dSYM
+
+# .NET / Windows
+windows/**/bin/
+windows/**/obj/
+windows/.vs/
+windows/TestResults/
+*.user
+*.suo
+dist/
